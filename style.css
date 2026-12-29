@@ -29,6 +29,10 @@ main{display:flex;justify-content:center;padding:28px 18px 120px}
 @keyframes fl{0%{background:color-mix(in srgb,var(--acc) 35%,transparent)}100%{background:transparent}}
 .hl-y{background:rgba(255,214,0,.35)}.hl-g{background:rgba(80,200,120,.30)}.hl-b{background:rgba(90,160,255,.30)}.hl-p{background:rgba(255,120,180,.30)}
 .otq{font-variant-caps:small-caps;letter-spacing:.01em}
+.qlinks{font-family:var(--sans);font-size:.58em;white-space:nowrap;margin-left:.35em}
+.qlink{color:var(--acc);text-decoration:none;border-bottom:1px dotted var(--acc);padding:.15em .1em;margin-right:.45em;cursor:pointer}
+.qlink:hover{background:var(--hov)}
+.vmxlabel{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:6px}
 .v .nt{font-size:.6em;vertical-align:.6em;color:var(--acc)}
 .v .bm{font-size:.6em;vertical-align:.6em;color:var(--acc)}
 .prose .v{display:block;margin:0 0 .8em}
@@ -61,6 +65,8 @@ main{display:flex;justify-content:center;padding:28px 18px 120px}
 .muted{color:var(--mut);font-size:13px;margin:6px 2px}
 .set{margin:14px 0}
 .set>label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:6px}
+.set>label.check{display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg);cursor:pointer}
+.set>label.check input{width:18px;height:18px;accent-color:var(--acc)}
 .seg button,.btn,.set button{border:1px solid var(--line);font-size:14px}
 .btn{display:inline-block;border-radius:8px;padding:6px 10px;cursor:pointer}
 .seg button.on{background:var(--acc);color:var(--panel)}
@@ -171,3 +177,4 @@ body.phone .row input#searchInput{font-size:16px}
 
 /* keep sheet/panel scrolling from chaining into the page behind it */
 .panel,.pop,#verseMenu{overscroll-behavior:contain}
+

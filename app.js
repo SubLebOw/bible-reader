@@ -4,16 +4,50 @@ const LSB_SIZE=5168207;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PROSE=new Set(['walker','james','mattison','robinson','horner','harden','morwyng','cooper','gh','hogan','pd','user']);
-// Hebrews: set quoted (Old Testament) speech in small caps, LSB/NASB convention.
-// Quotations can span verses, so the caller keeps `state.open` across a chapter.
-function hebQuoteHtml(t,state){
+// Direct quotations of another book (data/quotes.json, built by
+// tools/build_quotes.py from the UBS Parallel Passages Database, CC BY-SA):
+// the quoted span is set in small caps (LSB/NASB convention) and a small
+// link to the source passage follows the verse. Nothing else is marked:
+// ordinary dialogue and mere parallels/allusions stay plain. A verse is
+// styled only if quotes.json lists it as a quotation verse (Hebrews: every
+// quoted span, as before, since its quotes are overwhelmingly OT citations).
+// Quotations can span verses, so the caller keeps `state` across a chapter.
+function quoteHtml(t,state,style){
+  // If the quotation is nested in single quotes inside speech
+  // ("It is written: 'Man shall not live...'"), style only the inner span.
+  const nested=state.sq||String(t).includes('‘');
   let out='';
-  for(const part of String(t).split(/(“|”)/)){
-    if(part==='“'){out+='“';state.open=true}
-    else if(part==='”'){out+='”';state.open=false}
-    else if(part)out+=state.open?`<span class="otq">${esc(part)}</span>`:esc(part);
+  for(const part of String(t).split(/(“|”|‘|’(?![A-Za-z]))/)){
+    if(part==='“'){out+='“';state.dq=true}
+    else if(part==='”'){out+='”';state.dq=false;state.sq=false}
+    else if(part==='‘'){out+='‘';state.sq=true}
+    else if(part==='’'){out+='’';state.sq=false}
+    else if(part)out+=style&&(state.sq||(state.dq&&!nested))?`<span class="otq">${esc(part)}</span>`:esc(part);
   }
   return out;
+}
+const QSHORT={GEN:'Gen',EXO:'Exod',LEV:'Lev',NUM:'Num',DEU:'Deut',JOS:'Josh',JDG:'Judg',RUT:'Ruth','1SA':'1 Sam','2SA':'2 Sam','1KI':'1 Kgs','2KI':'2 Kgs','1CH':'1 Chr','2CH':'2 Chr',EZR:'Ezra',NEH:'Neh',EST:'Esth',JOB:'Job',PSA:'Ps',PRO:'Prov',ECC:'Eccl',SNG:'Song',ISA:'Isa',JER:'Jer',LAM:'Lam',EZK:'Ezek',DAN:'Dan',HOS:'Hos',JOL:'Joel',AMO:'Amos',OBA:'Obad',JON:'Jonah',MIC:'Mic',NAM:'Nah',HAB:'Hab',ZEP:'Zeph',HAG:'Hag',ZEC:'Zech',MAL:'Mal',ENO:'1 Enoch'};
+let quotesP=null, quotesData=null;
+function getQuotes(){
+  if(!quotesP)quotesP=fetch('data/quotes.json').then(r=>r.ok?r.json():{}).catch(()=>({}));
+  return quotesP;
+}
+// "PSA.40.6-8" -> {book,ch,verse,label:"Ps 40:6–8"}
+function parseQuoteRef(s){
+  const m=s.match(/^([A-Z0-9]+)\.(\d+)\.(\d+)(?:-(\d+))?$/);
+  if(!m)return null;
+  const[,book,ch,verse,ev]=m;
+  return{book,ch,verse,label:`${QSHORT[book]||book} ${ch}:${verse}`+(ev?`–${ev}`:'')};
+}
+function quoteLinksHtml(book,ch,verse){
+  const raw=quotesData&&quotesData[book]&&quotesData[book][ch+'.'+verse];
+  if(!raw)return'';
+  const links=raw.split(',').map(parseQuoteRef).filter(Boolean);
+  if(!links.length)return'';
+  return `<span class="qlinks">${links.map(x=>`<a class="qlink" href="#/${x.book}/${x.ch}/${x.verse}" data-b="${x.book}" data-c="${x.ch}" data-v="${x.verse}" title="Quoted from ${esc(x.label)} — go to passage">${esc(x.label)}</a>`).join('')}</span>`;
+}
+function isQuoteVerse(book,ch,verse){
+  return !!(quotesData&&quotesData[book]&&quotesData[book][ch+'.'+verse]!==undefined);
 }
 let cat, prefs, marks, cur={book:'JHN',ch:0,tr:null,tr2:null,compare:false};
 const cache=new Map();
@@ -40,7 +74,9 @@ async function getData(tr,book){
   else p=fetch('data/'+key+'.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
   cache.set(key,p); p.catch(()=>cache.delete(key)); return p;
 }
-function trsFor(book){const b=cat.books[book];if(!b)return[];const have=Object.keys(b.tr);return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
+function trsFor(book){const b=cat.books[book];if(!b)return[];let have=Object.keys(b.tr);
+  if(prefs.lsbBsbOnly&&b.grp==='bible')have=have.filter(t=>t==='lsb'||t==='bsb');
+  return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
 function resolveTr(book,want){const t=trsFor(book);return t.includes(want)?want:(t.includes(prefs.defTr)?prefs.defTr:t[0])}
 async function enableLsb(){
   const meta=await idbGet('meta').catch(()=>null); if(!meta)return false;
@@ -90,7 +126,7 @@ async function render(opts={}){
   if(cur.compare){tr2=prefs.tr2&&trsFor(cur.book).includes(prefs.tr2)&&prefs.tr2!==cur.tr?prefs.tr2:trsFor(cur.book).find(t=>t!==cur.tr); fillTrSelect($('#selTr2'),cur.book,tr2,cur.tr); if(tr2)cols.push(tr2)}
   $('#selTr2').hidden=!cur.compare;
   const R=$('#reader'); R.className=cols.length>1?'compare':'';
-  const htmls=await Promise.all(cols.map(t=>colHtml(t,chLabel,cols.length>1)));
+  const htmls=await Promise.all(cols.map((t,i)=>colHtml(t,chLabel,cols.length>1,i===0)));
   if(gen!==renderGen)return; // a newer navigation started while this chapter was loading
   let note='';
   const want=prefs.tr||prefs.defTr; if(want&&cur.tr!==want&&cur.tr!=='user'&&cat.translations[want]) note=`<div class="notice">${esc(b.name)} isn’t in the ${esc(cat.translations[want].short)}; showing ${esc(cat.translations[cur.tr].name)}.</div>`;
@@ -129,16 +165,17 @@ function saveScroll(){try{localStorage.setItem('br.scroll',JSON.stringify({k:cur
 function reloadY(key){try{const nav=performance.getEntriesByType('navigation')[0];if(!nav||nav.type!=='reload')return null;
   const s=JSON.parse(localStorage.getItem('br.scroll')||'null');return s&&s.k===key?s.y:null}catch(e){return null}}
 function head(chLabel){const b=cat.books[cur.book];const multi=chapLabels(cur.book,cur.tr).length>1;return `<h1>${esc(b.name)}</h1><div class="sub">${multi?(isNaN(chLabel)?esc(chLabel):'Chapter '+esc(chLabel)):''}</div>`}
-async function colHtml(tr,chLabel,showName){
+async function colHtml(tr,chLabel,showName,showQuotes){
   let d; try{d=await getData(tr,cur.book)}catch(e){return `<div class="col"><p class="notice">Could not load ${esc(tr)} (${esc(e.message)}).</p></div>`}
+  if(quotesData===null)quotesData=await getQuotes();
   const ch=d.c.find(c=>c.n===chLabel)||d.c[cur.ch]||d.c[0]; const T=cat.translations[tr]; const prose=PROSE.has(tr);
   let h=`<div class="col ${prose?'prose':''}" data-tr="${tr}">`+(showName?`<h2>${esc(T.name)}</h2>`:'');
   if(ch.h)h+=`<h3>${esc(ch.h)}</h3>`;
   h+='<p>'; let first=true; const drop=!prose&&/^\d+$/.test(ch.n)&&chapLabels(cur.book,tr).length>1;
-  const quoteState={open:false};
+  const quoteState={dq:false,sq:false};
   for(const[v,t]of ch.v){ if(!t)continue; const k=keyOf(cur.book,ch.n,v); if(first&&drop)h+=`<span class="dropnum" aria-hidden="true">${esc(ch.n)}</span>`;
-    const body=cur.book==='HEB'?hebQuoteHtml(t,quoteState):esc(t);
-    const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${body}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''} </span>`; first=false}
+    const body=quoteHtml(t,quoteState,cur.book==='HEB'||isQuoteVerse(cur.book,ch.n,v));
+    const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${body}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''}${showQuotes?quoteLinksHtml(cur.book,ch.n,v):''} </span>`; first=false}
   h+='</p>';
   h+=`<div class="credit">${esc(d.credit||(T.name+' — '+T.license+'.'))}</div></div>`;
   return h;
@@ -229,7 +266,7 @@ let selV=null;
 function verseMenu(el,ev){
   $$('.v.sel').forEach(x=>x.classList.remove('sel')); el.classList.add('sel');
   const k=keyOf(cur.book,el.dataset.ch,el.dataset.v); selV={k,el}; const ref=refText(cur.book,el.dataset.ch,el.dataset.v);
-  const tr=el.closest('.col').dataset.tr; const txt=()=>el.textContent.replace(/^\S+/,'').replace(/[✎★]/g,'').trim()+' — '+ref+' ('+cat.translations[tr].short+')';
+  const tr=el.closest('.col').dataset.tr; const txt=()=>{const c=el.cloneNode(true);c.querySelectorAll('.qlinks').forEach(x=>x.remove());return c.textContent.replace(/^\S+/,'').replace(/[✎★]/g,'').trim()+' — '+ref+' ('+cat.translations[tr].short+')'};
   const m=$('#verseMenu'); const IC=window.ICONS||{};
   m.innerHTML=`<div class="vmhead">${esc(ref)}</div><div class="vmsw">${['y','g','b','p'].map(c=>`<button class="sw hl-${c}${marks.hl[k]===c?' on':''}" data-hl="${c}" title="Highlight" aria-label="Highlight ${c}"></button>`).join('')}<button class="sw clr" data-hl="" title="Clear highlight" aria-label="Clear highlight">✕</button></div>
   <button class="vmrow" data-a="note"><span>${marks.notes[k]?'Edit Note':'Take a Note'}</span>${IC.note||'✎'}</button>
@@ -259,12 +296,14 @@ function drawMarks(){
 }
 function drawAbout(){
   const rows=Object.entries(cat.translations).map(([k,t])=>`<tr><td><b>${esc(t.short)}</b></td><td>${esc(t.name)}</td><td>${esc(t.license)}</td><td>${esc(t.src)}</td></tr>`).join('');
-  $('#about').innerHTML=`<h2>About these texts</h2><p class="fine">Every text here is public domain or openly licensed, except the LSB, which you load yourself into this browser. Each book ends with its translator and source. Books with no free English translation are listed but greyed out, rather than filled in with guesswork.</p><table><tr><th></th><th>Translation</th><th>Licence</th><th>Source</th></tr>${rows}</table>`;
+  $('#about').innerHTML=`<h2>About these texts</h2><p class="fine">Every text here is public domain or openly licensed, except the LSB, which you load yourself into this browser. Each book ends with its translator and source. Books with no free English translation are listed but greyed out, rather than filled in with guesswork.</p><table><tr><th></th><th>Translation</th><th>Licence</th><th>Source</th></tr>${rows}</table><p class="fine">Quotations: where a New Testament book directly quotes the Old Testament (or 1 Enoch, in Jude), the quoted words are set in small caps with a link to the source passage. The quotation list is derived from the <a href="https://github.com/ubsicap/ubs-open-license" target="_blank" rel="noopener">UBS Parallel Passages Database</a>, © 2023 United Bible Societies, used under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, with Hebrew-to-English versification converted and a few quotations added by hand (see tools/build_quotes.py).</p>`;
 }
 function setTheme(t){prefs.theme=t;document.body.dataset.theme=t;savePrefs();$$('#themeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 function setFont(d){prefs.fs=Math.max(14,Math.min(30,(prefs.fs||20)+d));document.documentElement.style.setProperty('--fs',prefs.fs+'px');savePrefs()}
 async function drawSettings(){
-  $('#selDefault').innerHTML=['lsb','bsb','web','kjv'].filter(t=>cat.translations[t]).map(t=>`<option value="${t}"${t===prefs.defTr?' selected':''}>${esc(cat.translations[t].short)} — ${esc(cat.translations[t].name)}</option>`).join('');
+  const defs=prefs.lsbBsbOnly?['lsb','bsb']:['lsb','bsb','web','kjv'];
+  $('#selDefault').innerHTML=defs.filter(t=>cat.translations[t]).map(t=>`<option value="${t}"${t===prefs.defTr?' selected':''}>${esc(cat.translations[t].short)} — ${esc(cat.translations[t].name)}</option>`).join('');
+  $('#chkLsbBsbOnly').checked=!!prefs.lsbBsbOnly;
   const meta=await idbGet('meta').catch(()=>null);
   $('#lsbState').textContent=meta?`Installed in this browser (${Object.keys(meta.chapters).length} books, added ${new Date(meta.added).toLocaleDateString()}).`:'Not installed.';
   drawUserFiles();
@@ -435,6 +474,9 @@ function bind(){
   $$('#themeSeg button').forEach(b=>b.onclick=()=>setTheme(b.dataset.t));
   $('#fontUp').onclick=()=>setFont(1); $('#fontDown').onclick=()=>setFont(-1);
   $('#selDefault').onchange=e=>{prefs.defTr=e.target.value;prefs.tr=e.target.value;savePrefs();render({keepScroll:true})};
+  $('#chkLsbBsbOnly').onchange=e=>{prefs.lsbBsbOnly=e.target.checked;
+    if(prefs.lsbBsbOnly&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';prefs.tr='bsb'}
+    savePrefs();drawSettings();render({keepScroll:true})};
   $('#btnAddLsb').onclick=async()=>{const b=$('#btnAddLsb');b.disabled=true;try{await downloadLsb($('#lsbProg'));toast('LSB added and set as default');drawSettings();render({keepScroll:true})}catch(e){prog($('#lsbProg'),0,'Error: '+e.message)}b.disabled=false};
   $('#lsbFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prog($('#lsbProg'),.5,'Reading file…');await installLsb(await f.text(),$('#lsbProg'));toast('LSB imported');drawSettings();render({keepScroll:true})}catch(err){prog($('#lsbProg'),0,'Error: '+err.message)}e.target.value=''};
   $('#btnRemoveLsb').onclick=async()=>{if(!confirm('Remove the LSB from this browser?'))return;await idbClear();location.reload();prefs.defTr='web';prefs.tr='web';savePrefs()};
@@ -444,7 +486,7 @@ function bind(){
   $('#overlay').onclick=closeAll;
   $('#wWeb').onclick=()=>{prefs.welcomed=true;prefs.defTr='web';prefs.tr='web';savePrefs();$('#welcome').hidden=true;render()};
   $('#wLsb').onclick=async()=>{$('#wErr').textContent='';$$('.choice').forEach(b=>b.disabled=true);try{await downloadLsb($('#wProg'));prefs.welcomed=true;savePrefs();setTimeout(()=>{$('#welcome').hidden=true;render()},400)}catch(e){$('#wErr').textContent='Could not add the LSB: '+e.message+'. You can use WEB for now and try again from Settings.';$$('.choice').forEach(b=>b.disabled=false)}};
-  $('#reader').addEventListener('click',e=>{const v=e.target.closest('.v');if(v){e.stopPropagation();verseMenu(v,e)}});
+  $('#reader').addEventListener('click',e=>{const x=e.target.closest('.qlink');if(x){e.preventDefault();e.stopPropagation();go(x.dataset.b,x.dataset.c,x.dataset.v);return}const v=e.target.closest('.v');if(v){e.stopPropagation();verseMenu(v,e)}});
   document.addEventListener('click',e=>{if(!e.target.closest('#verseMenu')&&!e.target.closest('.v')){$('#verseMenu').hidden=true;$('#sheetShade').hidden=true;$$('.v.sel').forEach(x=>x.classList.remove('sel'))}});
   bindPhone();
   $('#palInput').oninput=()=>{palSel=0;drawPal()};
