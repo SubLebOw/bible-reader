@@ -75,7 +75,7 @@ async function getData(tr,book){
   cache.set(key,p); p.catch(()=>cache.delete(key)); return p;
 }
 function trsFor(book){const b=cat.books[book];if(!b)return[];let have=Object.keys(b.tr);
-  if(prefs.lsbBsbOnly&&b.grp==='bible')have=have.filter(t=>t==='lsb'||t==='bsb');
+  if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>t==='lsb'||t==='bsb');
   return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
 function resolveTr(book,want){const t=trsFor(book);return t.includes(want)?want:(t.includes(prefs.defTr)?prefs.defTr:t[0])}
 async function enableLsb(){
@@ -301,9 +301,9 @@ function drawAbout(){
 function setTheme(t){prefs.theme=t;document.body.dataset.theme=t;savePrefs();$$('#themeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 function setFont(d){prefs.fs=Math.max(14,Math.min(30,(prefs.fs||20)+d));document.documentElement.style.setProperty('--fs',prefs.fs+'px');savePrefs()}
 async function drawSettings(){
-  const defs=prefs.lsbBsbOnly?['lsb','bsb']:['lsb','bsb','web','kjv'];
+  const defs=prefs.lsbBsbOnly!==false?['lsb','bsb']:['lsb','bsb','web','kjv'];
   $('#selDefault').innerHTML=defs.filter(t=>cat.translations[t]).map(t=>`<option value="${t}"${t===prefs.defTr?' selected':''}>${esc(cat.translations[t].short)} — ${esc(cat.translations[t].name)}</option>`).join('');
-  $('#chkLsbBsbOnly').checked=!!prefs.lsbBsbOnly;
+  $('#chkLsbBsbOnly').checked=prefs.lsbBsbOnly!==false;
   const meta=await idbGet('meta').catch(()=>null);
   $('#lsbState').textContent=meta?`Installed in this browser (${Object.keys(meta.chapters).length} books, added ${new Date(meta.added).toLocaleDateString()}).`:'Not installed.';
   drawUserFiles();
@@ -450,8 +450,8 @@ async function init(){
   await enableLsb().catch(()=>false);
   await loadUsers();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e));
-  if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr=prefs.lsbBsbOnly?'bsb':'web';
-  if(prefs.lsbBsbOnly&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';if(!['lsb','bsb'].includes(prefs.tr))prefs.tr='bsb'}
+  if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr=prefs.lsbBsbOnly!==false?'bsb':'web';
+  if(prefs.lsbBsbOnly!==false&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';if(!['lsb','bsb'].includes(prefs.tr))prefs.tr='bsb'}
   cur.compare=!!prefs.compare;
   const h=location.hash.match(/^#\/([^/]+)\/([^/]+)(?:\/([^/]+))?/);
   const pos=h?{book:h[1],ch:decodeURIComponent(h[2]),v:h[3]}:(prefs.pos||{book:'JHN',ch:'1'});
