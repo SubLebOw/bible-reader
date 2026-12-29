@@ -450,7 +450,8 @@ async function init(){
   await enableLsb().catch(()=>false);
   await loadUsers();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e));
-  if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr='web';
+  if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr=prefs.lsbBsbOnly?'bsb':'web';
+  if(prefs.lsbBsbOnly&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';if(!['lsb','bsb'].includes(prefs.tr))prefs.tr='bsb'}
   cur.compare=!!prefs.compare;
   const h=location.hash.match(/^#\/([^/]+)\/([^/]+)(?:\/([^/]+))?/);
   const pos=h?{book:h[1],ch:decodeURIComponent(h[2]),v:h[3]}:(prefs.pos||{book:'JHN',ch:'1'});
