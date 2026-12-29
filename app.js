@@ -4,6 +4,17 @@ const LSB_SIZE=5168207;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PROSE=new Set(['walker','james','mattison','robinson','horner','harden','morwyng','cooper','gh','hogan','pd','user']);
+// Hebrews: set quoted (Old Testament) speech in small caps, LSB/NASB convention.
+// Quotations can span verses, so the caller keeps `state.open` across a chapter.
+function hebQuoteHtml(t,state){
+  let out='';
+  for(const part of String(t).split(/(“|”)/)){
+    if(part==='“'){out+='“';state.open=true}
+    else if(part==='”'){out+='”';state.open=false}
+    else if(part)out+=state.open?`<span class="otq">${esc(part)}</span>`:esc(part);
+  }
+  return out;
+}
 let cat, prefs, marks, cur={book:'JHN',ch:0,tr:null,tr2:null,compare:false};
 const cache=new Map();
 // ---------- storage ----------
@@ -124,8 +135,10 @@ async function colHtml(tr,chLabel,showName){
   let h=`<div class="col ${prose?'prose':''}" data-tr="${tr}">`+(showName?`<h2>${esc(T.name)}</h2>`:'');
   if(ch.h)h+=`<h3>${esc(ch.h)}</h3>`;
   h+='<p>'; let first=true; const drop=!prose&&/^\d+$/.test(ch.n)&&chapLabels(cur.book,tr).length>1;
+  const quoteState={open:false};
   for(const[v,t]of ch.v){ if(!t)continue; const k=keyOf(cur.book,ch.n,v); if(first&&drop)h+=`<span class="dropnum" aria-hidden="true">${esc(ch.n)}</span>`;
-    const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${esc(t)}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''} </span>`; first=false}
+    const body=cur.book==='HEB'?hebQuoteHtml(t,quoteState):esc(t);
+    const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${body}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''} </span>`; first=false}
   h+='</p>';
   h+=`<div class="credit">${esc(d.credit||(T.name+' — '+T.license+'.'))}</div></div>`;
   return h;
