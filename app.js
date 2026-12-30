@@ -88,6 +88,53 @@ async function getData(tr,book){
   else p=fetch('data/'+key+'.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
   cache.set(key,p); p.catch(()=>cache.delete(key)); return p;
 }
+// NETS keeps Septuagint psalm numbering, which runs one behind the Hebrew
+// (MT) numbering Caleb reads in LSB/BSB (MT Ps 110 = LXX Ps 109). In the Lab
+// and verse compare, fetch NETS by the aligned LXX psalm/verse and label the
+// row with its LXX reference so the alignment is transparent. NETS titles are
+// sometimes merged into verse 1 (marked "(1)") and sometimes separate
+// title verse(s) before the text; detect that from the imported data.
+function netsTitleOffset(c){
+  const v1=c&&c.v[0]?c.v[0][1]:'', v2=c&&c.v[1]?c.v[1][1]:'';
+  if(/\(1[\s)]/.test(v1))return 0; // title merged into verse 1, numbers align
+  if(!/^(Regarding completion|Pertaining|A Psalm|An Ode|Of understanding|A Prayer|Ae Psalm|For the sons|A stele)/.test(v1))return 0;
+  // separate title verse; a following historical note ("When Nathan came...")
+  // is a second title verse before the psalm text starts
+  return /^When (he|the prophet|Doek|the Ziphites)\b/.test(v2)?2:1;
+}
+function netsPsalmSegments(mt){
+  const T='title';
+  if(mt<=8)return[{lxx:mt,from:1,to:999,shift:T}];
+  if(mt===9)return[{lxx:9,from:1,to:20,shift:T}];
+  if(mt===10)return[{lxx:9,from:1,to:18,shift:21}];
+  if(mt<=113)return[{lxx:mt-1,from:1,to:999,shift:T}];
+  if(mt===114)return[{lxx:113,from:1,to:8,shift:0}];
+  if(mt===115)return[{lxx:113,from:1,to:18,shift:8}];
+  if(mt===116)return[{lxx:114,from:1,to:9,shift:0},{lxx:115,from:10,to:19,shift:-9}];
+  if(mt<=146)return[{lxx:mt-1,from:1,to:999,shift:T}];
+  if(mt===147)return[{lxx:146,from:1,to:11,shift:0},{lxx:147,from:12,to:20,shift:-11}];
+  return[{lxx:mt,from:1,to:999,shift:T}];
+}
+// Returns {map:{mtVerse:text},refs:{mtVerse:'LXX Ps n:v'}} or null if not PSA.
+async function netsAlignedPsalm(ch){
+  const mt=parseInt(ch,10); if(!mt)return null;
+  const d=await getData('nets','PSA');
+  const byN={}; for(const c of d.c)byN[c.n]=c;
+  const map={},refs={};
+  for(const seg of netsPsalmSegments(mt)){
+    const c=byN[String(seg.lxx)]; if(!c)continue;
+    const off=seg.shift==='title'?netsTitleOffset(c):seg.shift;
+    const verses=Object.fromEntries(c.v.map(x=>[x[0],x[1]]));
+    for(let v=seg.from;v<=seg.to;v++){
+      const nv=v+off; let text=verses[String(nv)];
+      if(text===undefined&&verses[String(nv-1)]){ // verse merged into previous in the import, marked "9(1..."
+        const m=verses[String(nv-1)].match(new RegExp('\\s'+nv+'\\([^)]*\\)\\s*(.*)$','s')); if(m)text=m[1];}
+      if(text===undefined){if(seg.to>100&&nv>parseInt(c.v[c.v.length-1][0],10)+off)break;continue}
+      map[v]=text; refs[v]='LXX Ps '+seg.lxx+':'+nv;
+    }
+  }
+  return{map,refs};
+}
 function trsFor(book){const b=cat.books[book];if(!b)return[];let have=Object.keys(b.tr);
   if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>['lsb','bsb','msb','nets'].includes(t));
   return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
@@ -518,7 +565,10 @@ async function translationLab(book,ch,v){
   let stack=(Array.isArray(prefs[stackKey])?prefs[stackKey]:defStack).filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
   if(!stack.length)stack=defStack.filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
   stack=stack.slice(0,4);
-  const getCh=async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);return c?Object.fromEntries(c.v.map(x=>[x[0],x[1]])):null}catch(e){return null}};
+  let netsRefs={};
+  const getCh=async t=>{try{
+    if(t==='nets'&&book==='PSA'){const a=await netsAlignedPsalm(ch);netsRefs=a?a.refs:{};return a?a.map:null}
+    const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);return c?Object.fromEntries(c.v.map(x=>[x[0],x[1]])):null}catch(e){return null}};
   const chapters={}; await Promise.all([...new Set(stack)].map(async t=>chapters[t]=await getCh(t)));
   const verses=[...new Set(stack.flatMap(t=>chapters[t]?Object.keys(chapters[t]):[]))].sort((a,b)=>a-b);
   const opts=sel=>[...new Set([...avail,'lsb',...(isOT?['nets']:[])])].map(t=>`<option value="${t}"${t===sel?' selected':''}>${esc(cat.translations[t]?cat.translations[t].short:t.toUpperCase())}</option>`).join('');
@@ -529,7 +579,8 @@ async function translationLab(book,ch,v){
     const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser \u2014 add it in Settings to compare.':t==='nets'?'NETS not imported yet \u2014 add your NETS file in Settings (stored only in this browser).':'Verse not present in this translation.'}</span>`
       :text===''?'<span class="muted">Verse number kept, text empty in this translation.</span>'
       :`<span>${i===0||!base?esc(text):wordDiff(base,text)}</span>`;
-    return `<div class="labrow"><b>${esc(short(t))}<small>${esc(cat.translations[t]?cat.translations[t].name:'')}${i===0?' \u00b7 base':''}</small></b>${body}</div>`};
+    const lxxRef=t==='nets'&&netsRefs[verse]&&netsRefs[verse]!=='LXX Ps '+ch+':'+verse?' \u00b7 '+netsRefs[verse]:'';
+    return `<div class="labrow"><b>${esc(short(t))}${esc(lxxRef)}<small>${esc(cat.translations[t]?cat.translations[t].name:'')}${i===0?' \u00b7 base':''}</small></b>${body}</div>`};
   const B=$('#cmpBody'); B.className='labscroll';
   B.innerHTML=controls+
     `<div class="sub labsub">${esc(bookName)} ${esc(ch)} \u00b7 ${esc(short(stack[0]))} base, wording differences highlighted</div>`+
@@ -562,7 +613,8 @@ async function translationLab(book,ch,v){
     const base=chapters[stack[0]]?chapters[stack[0]][verse]:null;
     const lines=[], diffs=[];
     stack.forEach((t,i)=>{const text=chapters[t]?chapters[t][verse]:undefined;
-      if(text){lines.push(`${short(t)}: "${text}"`);
+      const lxxRef=t==='nets'&&netsRefs[verse]&&netsRefs[verse]!=='LXX Ps '+ch+':'+verse?' ('+netsRefs[verse]+', aligned to '+ref+')':'';
+      if(text){lines.push(`${short(t)}${lxxRef}: "${text}"`);
         if(i>0&&base){const d=diffWords(base,text); if(d.length)diffs.push(`${short(t)}: ${d.join(', ')}`)}}
       else lines.push(`${short(t)}: [not available in this browser]`)});
     const prompt=diffs.length?
@@ -585,7 +637,11 @@ async function translationLab(book,ch,v){
 }
 // per-verse compare across every translation that has this book
 async function verseCompare(book,ch,v){openPanel('#comparePanel');const P=$('#comparePanel');P.innerHTML=`<div class="sheethead"><h2>${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;$('#cmpX').onclick=closeAll;
-  const rows=await Promise.all(trsFor(book).map(async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?`<div class="cmp"><b>${esc(cat.translations[t].short)}</b><span>${esc(x[1])}</span></div>`:''}catch(e){return''}}));
+  const rows=await Promise.all(trsFor(book).map(async t=>{try{
+    if(t==='nets'&&book==='PSA'){const a=await netsAlignedPsalm(ch);const text=a?a.map[v]:undefined;if(text===undefined)return'';
+      const lxxRef=a.refs[v]&&a.refs[v]!=='LXX Ps '+ch+':'+v?' \u00b7 '+a.refs[v]:'';
+      return `<div class="cmp"><b>${esc(cat.translations[t].short)}${esc(lxxRef)}</b><span>${esc(text)}</span></div>`}
+    const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?`<div class="cmp"><b>${esc(cat.translations[t].short)}</b><span>${esc(x[1])}</span></div>`:''}catch(e){return''}}));
   $('#cmpBody').className='';$('#cmpBody').innerHTML=rows.join('')||'<div class="muted">Only one translation has this verse.</div>'}
 // ---------- phone layout (ESV-style): top bar, bottom tabs, swipe, sheets ----------
 const PHONE_MQ='(max-width: 760px), (pointer: coarse) and (max-width: 1024px)';
