@@ -195,3 +195,14 @@ body[data-theme=dark] mark.wdiff{background:rgba(214,167,108,.35)}
 .labverse h3.speaker{font-family:var(--sans);font-size:.72em;font-style:normal;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:1.4em 0 .2em}
 .labverse .labrow:last-child{border-bottom:1px solid var(--line)}
 .labflash{animation:fl 1.6s}
+
+.labvhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.labverse{position:relative;cursor:pointer}
+.labwhy-menu{position:absolute;top:6px;right:0;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:4px}
+.labwhy-menu button{font-family:var(--sans);font-size:13.5px;font-weight:600;color:var(--acc);background:none;border:none;border-radius:8px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.labwhy-sheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.labwhy-card{background:var(--panel);color:var(--fg);width:min(640px,96vw);max-height:88vh;overflow:auto;border-radius:14px 14px 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.labwhy-sheet{align-items:center}.labwhy-card{border-radius:14px}}
+.labwhy-card textarea{width:100%;box-sizing:border-box;font-family:var(--sans);font-size:13.5px;line-height:1.5;color:var(--fg);background:var(--bg,var(--panel));border:1px solid var(--line);border-radius:8px;padding:10px}
+.labwhy-btns{display:flex;gap:10px;margin-top:12px}
+.labwhy-btns button{flex:1;font-family:var(--sans);font-size:14px;font-weight:600;color:var(--acc);background:none;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer}

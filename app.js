@@ -480,6 +480,23 @@ function wordDiff(base,text){
   while(j<b.length){out.push(`<mark class="wdiff">${esc(B[j])}</mark>`);j++}
   return out.join(' ');
 }
+
+function diffWords(base,text){
+  const norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const A=base.split(/\s+/), B=text.split(/\s+/);
+  const a=A.map(norm), b=B.map(norm);
+  const dp=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+  for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)
+    dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  let i=0,j=0; const out=[];
+  while(i<a.length&&j<b.length){
+    if(a[i]===b[j]){i++;j++}
+    else if(dp[i+1][j]>=dp[i][j+1])i++;
+    else{out.push(B[j]);j++}
+  }
+  while(j<b.length){out.push(B[j]);j++}
+  return out;
+}
 let labCur=null;
 async function translationLab(book,ch,v){
   labCur={book,ch,v};
@@ -522,6 +539,34 @@ async function translationLab(book,ch,v){
   B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs[stackKey]=stack;savePrefs();translationLab(book,ch,labCur?labCur.v:v)});
   B.querySelectorAll('[data-labx]').forEach(b=>b.onclick=()=>{stack.splice(+b.dataset.labx,1);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)});
   const add=$('#labAdd'); if(add)add.onclick=()=>{const next=avail.find(t=>!stack.includes(t))||'msb';stack.push(next);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)};
+
+  B.querySelectorAll('.labverse').forEach(block=>block.onclick=e=>{if(e.target.closest('a,select,button'))return;const verse=block.id.replace('labv-','');
+    let menu=$('#labWhyMenu');if(menu)menu.remove();
+    menu=document.createElement('div');menu.id='labWhyMenu';menu.className='labwhy-menu';
+    menu.innerHTML=`<button id="labWhyGo">Why different?</button>`;
+    block.appendChild(menu);
+    const dismiss=ev=>{if(!menu.contains(ev.target)){menu.remove();document.removeEventListener('click',dismiss,true)}};
+    setTimeout(()=>document.addEventListener('click',dismiss,true),0);
+    $('#labWhyGo').onclick=ev=>{ev.stopPropagation();menu.remove(); const ref=`${bookName} ${ch}:${verse}`;
+    const base=chapters[stack[0]]?chapters[stack[0]][verse]:null;
+    const lines=[], diffs=[];
+    stack.forEach((t,i)=>{const text=chapters[t]?chapters[t][verse]:undefined;
+      if(text){lines.push(`${short(t)}: "${text}"`);
+        if(i>0&&base){const d=diffWords(base,text); if(d.length)diffs.push(`${short(t)}: ${d.join(', ')}`)}}
+      else lines.push(`${short(t)}: [not available in this browser]`)});
+    const prompt=diffs.length?
+      `In ${ref}, these translations differ on the highlighted words:\n${lines.join('\n')}\nThe differing words are: ${diffs.join('; ')} (vs ${short(stack[0])}, the base).\nExplain why. Separate: (1) source-text/manuscript differences (e.g. Septuagint vs Hebrew, Majority Text vs critical text), (2) translation philosophy, (3) original-language meaning and grammar, (4) cultural context, (5) interpretive choices. Say which causes actually apply here and which don't. Quote the Greek/Hebrew where it matters. Flag where scholars disagree rather than presenting one view as settled. Don't assume a difference means an error.`
+      :`In ${ref}, these translations agree:\n${lines.join('\n')}\nWhat does that agreement rest on? Separate: (1) source-text/manuscript evidence (e.g. Septuagint vs Hebrew, Majority Text vs critical text), (2) translation philosophy, (3) original-language meaning and grammar, (4) cultural context, (5) interpretive choices. Quote the Greek/Hebrew where it matters. Flag where scholars disagree rather than presenting one view as settled.`;
+    let sh=$('#labWhySheet'); if(sh)sh.remove();
+    sh=document.createElement('div'); sh.id='labWhySheet'; sh.className='labwhy-sheet';
+    sh.innerHTML=`<div class="labwhy-card"><div class="sheethead"><h2>Why different? \u00b7 ${esc(ref)}</h2><button class="x" id="labWhyX">Close</button></div><textarea id="labWhyText" readonly rows="10">${esc(prompt)}</textarea><div class="labwhy-btns"><button id="labWhyCopy">Copy prompt</button><button id="labWhyShare">Share\u2026</button></div><p class="fine">Paste or share it to the AI of your choice.</p></div>`;
+    document.body.appendChild(sh);
+    const close=()=>sh.remove();
+    $('#labWhyX').onclick=close; sh.onclick=e=>{if(e.target===sh)close()};
+    $('#labWhyCopy').onclick=async()=>{try{await navigator.clipboard.writeText(prompt);toast('Prompt copied')}catch(e){$('#labWhyText').select();document.execCommand('copy');toast('Prompt copied')}close()};
+    $('#labWhyShare').onclick=async()=>{if(navigator.share){try{await navigator.share({text:prompt,title:'Why different? '+ref});close()}catch(e){}}else{try{await navigator.clipboard.writeText(prompt)}catch(e){}toast('Sharing isn\u2019t available here \u2014 copied instead');close()}};
+    };
+  });
   const target=document.getElementById('labv-'+v);
   if(target&&String(v)!=='1')requestAnimationFrame(()=>{P.scrollTop=target.offsetTop-70;target.classList.add('labflash')});
   else P.scrollTop=0;
