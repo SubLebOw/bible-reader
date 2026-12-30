@@ -29,6 +29,7 @@ main{display:flex;justify-content:center;padding:28px 18px 120px}
 @keyframes fl{0%{background:color-mix(in srgb,var(--acc) 35%,transparent)}100%{background:transparent}}
 .hl-y{background:rgba(255,214,0,.35)}.hl-g{background:rgba(80,200,120,.30)}.hl-b{background:rgba(90,160,255,.30)}.hl-p{background:rgba(255,120,180,.30)}
 .otq{font-variant-caps:small-caps;letter-spacing:.01em}
+#reader h3.speaker{font-family:var(--sans);font-size:.72em;font-style:normal;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:1em 0 .2em}
 .qlinks{font-family:var(--sans);font-size:.58em;white-space:nowrap;margin-left:.35em}
 .qlink{color:var(--acc);text-decoration:none;border-bottom:1px dotted var(--acc);padding:.15em .1em;margin-right:.45em;cursor:pointer}
 .qlink:hover{background:var(--hov)}

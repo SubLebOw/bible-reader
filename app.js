@@ -49,6 +49,19 @@ function quoteLinksHtml(book,ch,verse){
 function isQuoteVerse(book,ch,verse){
   return !!(quotesData&&quotesData[book]&&quotesData[book][ch+'.'+verse]!==undefined);
 }
+// Song of Solomon speaker headings (Her / Him / Friends), following the
+// BSB's printed speaker identifications (from the gender/number of the
+// Hebrew). Verse where each speech starts; a heading shows before it.
+const SONG_SPEAKERS={
+ '1':[[2,'Her'],[8,'Friends'],[9,'Him'],[11,'Friends'],[12,'Her'],[15,'Him'],[16,'Her'],[17,'Him']],
+ '2':[[1,'Her'],[2,'Him'],[3,'Her'],[14,'Him'],[15,'Friends'],[16,'Her']],
+ '3':[[1,'Her'],[6,'Friends']],
+ '4':[[1,'Him'],[16,'Her']],
+ '5':[[1,'Him'],[2,'Her'],[9,'Friends'],[10,'Her']],
+ '6':[[1,'Friends'],[2,'Her'],[4,'Him'],[10,'Friends'],[11,'Him'],[13,'Friends']],
+ '7':[[1,'Him'],[10,'Her']],
+ '8':[[1,'Her'],[5,'Friends'],[6,'Her'],[8,'Friends'],[10,'Her'],[13,'Him'],[14,'Her']]
+};
 let cat, prefs, marks, cur={book:'JHN',ch:0,tr:null,tr2:null,compare:false};
 const cache=new Map();
 // ---------- storage ----------
@@ -173,7 +186,10 @@ async function colHtml(tr,chLabel,showName,showQuotes){
   if(ch.h)h+=`<h3>${esc(ch.h)}</h3>`;
   h+='<p>'; let first=true; const drop=!prose&&/^\d+$/.test(ch.n)&&chapLabels(cur.book,tr).length>1;
   const quoteState={dq:false,sq:false};
-  for(const[v,t]of ch.v){ if(!t)continue; const k=keyOf(cur.book,ch.n,v); if(first&&drop)h+=`<span class="dropnum" aria-hidden="true">${esc(ch.n)}</span>`;
+  for(const[v,t]of ch.v){ if(!t)continue; const k=keyOf(cur.book,ch.n,v);
+    if(cur.book==='SNG'){const sp=(SONG_SPEAKERS[ch.n]||[]).find(([sv])=>String(sv)===String(v));
+      if(sp)h+=`</p><h3 class="speaker">${sp[1]}</h3><p>`}
+    if(first&&drop)h+=`<span class="dropnum" aria-hidden="true">${esc(ch.n)}</span>`;
     const body=quoteHtml(t,quoteState,cur.book==='HEB'||isQuoteVerse(cur.book,ch.n,v));
     const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${body}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''}${showQuotes?quoteLinksHtml(cur.book,ch.n,v):''} </span>`; first=false}
   h+='</p>';
