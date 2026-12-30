@@ -88,7 +88,7 @@ async function getData(tr,book){
   cache.set(key,p); p.catch(()=>cache.delete(key)); return p;
 }
 function trsFor(book){const b=cat.books[book];if(!b)return[];let have=Object.keys(b.tr);
-  if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>t==='lsb'||t==='bsb');
+  if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>['lsb','bsb','msb'].includes(t));
   return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
 function resolveTr(book,want){const t=trsFor(book);return t.includes(want)?want:(t.includes(prefs.defTr)?prefs.defTr:t[0])}
 async function enableLsb(){
@@ -281,7 +281,7 @@ function bindRes(){$$('#searchResults .res').forEach(e=>e.onclick=()=>go(e.datas
 let selV=null;
 function verseMenu(el,ev){
   $$('.v.sel').forEach(x=>x.classList.remove('sel')); el.classList.add('sel');
-  const k=keyOf(cur.book,el.dataset.ch,el.dataset.v); selV={k,el}; const ref=refText(cur.book,el.dataset.ch,el.dataset.v);
+  const k=keyOf(cur.book,el.dataset.ch,el.dataset.v); selV={k,el}; if(labCur&&!$('#comparePanel').hidden)translationLab(cur.book,el.dataset.ch,el.dataset.v); const ref=refText(cur.book,el.dataset.ch,el.dataset.v);
   const tr=el.closest('.col').dataset.tr; const txt=()=>{const c=el.cloneNode(true);c.querySelectorAll('.qlinks').forEach(x=>x.remove());return c.textContent.replace(/^\S+/,'').replace(/[✎★]/g,'').trim()+' — '+ref+' ('+cat.translations[tr].short+')'};
   const m=$('#verseMenu'); const IC=window.ICONS||{};
   m.innerHTML=`<div class="vmhead">${esc(ref)}</div><div class="vmsw">${['y','g','b','p'].map(c=>`<button class="sw hl-${c}${marks.hl[k]===c?' on':''}" data-hl="${c}" title="Highlight" aria-label="Highlight ${c}"></button>`).join('')}<button class="sw clr" data-hl="" title="Clear highlight" aria-label="Clear highlight">✕</button></div>
@@ -317,7 +317,7 @@ function drawAbout(){
 function setTheme(t){prefs.theme=t;document.body.dataset.theme=t;savePrefs();$$('#themeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 function setFont(d){prefs.fs=Math.max(14,Math.min(30,(prefs.fs||20)+d));document.documentElement.style.setProperty('--fs',prefs.fs+'px');savePrefs()}
 async function drawSettings(){
-  const defs=prefs.lsbBsbOnly!==false?['lsb','bsb']:['lsb','bsb','web','kjv'];
+  const defs=prefs.lsbBsbOnly!==false?['lsb','bsb','msb']:['lsb','bsb','msb','web','kjv'];
   $('#selDefault').innerHTML=defs.filter(t=>cat.translations[t]).map(t=>`<option value="${t}"${t===prefs.defTr?' selected':''}>${esc(cat.translations[t].short)} — ${esc(cat.translations[t].name)}</option>`).join('');
   $('#chkLsbBsbOnly').checked=prefs.lsbBsbOnly!==false;
   const meta=await idbGet('meta').catch(()=>null);
@@ -432,6 +432,56 @@ async function drawUserFiles(){const box=$('#userFiles');if(!box)return;const al
   box.innerHTML=all.length?all.map(u=>`<div class="ufile"><div><b>${esc(u.name)}</b><small>${esc(u.file)} · ${u.c.length} ch. · ${new Date(u.added).toLocaleDateString()}</small></div><button data-rep="${esc(u.uid)}">Replace</button><button data-del="${esc(u.uid)}">Remove</button></div>`).join(''):'<div class="muted">None yet. In the book picker, hover over (or tap) a greyed-out book and choose “Upload file”.</div>';
   box.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>startUpload(b.dataset.rep,true));
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const u=all.find(x=>x.uid===b.dataset.del);if(!confirm('Remove your file for “'+u.name+'” from this browser?'))return;await uDel('u:'+u.uid);delete cat.books['U_'+u.uid];cat.order=cat.order.filter(x=>x!=='U_'+u.uid);cache.delete('user/U_'+u.uid);if(cur.book==='U_'+u.uid)go('JHN',1);toast('Removed');drawUserFiles()})}
+
+// ---------- Translation Lab: BSB / LSB / MSB for one verse, wording diffs vs BSB ----------
+// Highlighted words differ in wording from the BSB. That is NOT a claim about
+// manuscript variants: differences can come from translation choices, and MSB
+// follows the Majority Text where BSB/LSB follow the critical text.
+function wordDiff(base,text){
+  const norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const A=base.split(/\s+/), B=text.split(/\s+/);
+  const a=A.map(norm), b=B.map(norm);
+  const dp=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+  for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)
+    dp[i][j]=a[i]===b[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  let i=0,j=0; const out=[];
+  while(i<a.length&&j<b.length){
+    if(a[i]===b[j]){out.push(esc(B[j]));i++;j++}
+    else if(dp[i+1][j]>=dp[i][j+1])i++;
+    else{out.push(`<mark class="wdiff">${esc(B[j])}</mark>`);j++}
+  }
+  while(j<b.length){out.push(`<mark class="wdiff">${esc(B[j])}</mark>`);j++}
+  return out.join(' ');
+}
+let labCur=null;
+async function translationLab(book,ch,v){
+  labCur={book,ch,v};
+  openPanel('#comparePanel'); const P=$('#comparePanel');
+  P.innerHTML=`<div class="sheethead"><h2>Translation Lab · ${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;
+  $('#cmpX').onclick=()=>{labCur=null;closeAll()};
+  const avail=trsFor(book);
+  let stack=(Array.isArray(prefs.labStack)?prefs.labStack:['bsb','lsb','msb']).filter(t=>avail.includes(t)||t==='lsb');
+  if(!stack.length)stack=['bsb','lsb','msb'].filter(t=>avail.includes(t)||t==='lsb');
+  stack=stack.slice(0,4);
+  const get=async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?x[1]:null}catch(e){return null}};
+  const texts={}; await Promise.all([...new Set(stack)].map(async t=>texts[t]=await get(t)));
+  const base=texts[stack[0]];
+  const opts=sel=>[...new Set([...avail,'lsb'])].map(t=>`<option value="${t}"${t===sel?' selected':''}>${esc(cat.translations[t]?cat.translations[t].short:t.toUpperCase())}</option>`).join('');
+  const row=(t,i)=>{
+    const name=cat.translations[t]?cat.translations[t].name:t.toUpperCase();
+    const text=texts[t];
+    const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser — add it in Settings to compare.':'Verse not present in this translation.'}</span>`
+      :text===''?'<span class="muted">Verse number kept, text empty in this translation.</span>'
+      :`<span>${i===0||!base?esc(text):wordDiff(base,text)}</span>`;
+    return `<div class="labrow"><div class="labpick"><select data-lab="${i}" aria-label="Translation for row ${i+1}">${opts(t)}</select><small>${esc(name)}${i===0?' · base':''}</small>${stack.length>2?`<button class="labx" data-labx="${i}" aria-label="Remove row">✕</button>`:''}</div>${body}</div>`};
+  const B=$('#cmpBody'); B.className='';
+  B.innerHTML=stack.map(row).join('')+
+    (stack.length<4?'<button class="labadd" id="labAdd">+ Add translation</button>':'')+
+    `<p class="fine">Highlighted words differ in <b>wording</b> from the first row (${esc(cat.translations[stack[0]]?cat.translations[stack[0]].short:stack[0].toUpperCase())}). Change any row to compare a different translation; your stack is remembered. A wording difference is not automatically a manuscript difference: it can be a translation choice, and where MSB differs it may reflect the Majority Text rather than the critical text behind BSB/LSB.</p>`;
+  B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs.labStack=stack;savePrefs();translationLab(book,ch,v)});
+  B.querySelectorAll('[data-labx]').forEach(b=>b.onclick=()=>{stack.splice(+b.dataset.labx,1);prefs.labStack=stack;savePrefs();translationLab(book,ch,v)});
+  const add=$('#labAdd'); if(add)add.onclick=()=>{const next=avail.find(t=>!stack.includes(t))||'msb';stack.push(next);prefs.labStack=stack;savePrefs();translationLab(book,ch,v)};
+}
 // per-verse compare across every translation that has this book
 async function verseCompare(book,ch,v){openPanel('#comparePanel');const P=$('#comparePanel');P.innerHTML=`<div class="sheethead"><h2>${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;$('#cmpX').onclick=closeAll;
   const rows=await Promise.all(trsFor(book).map(async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?`<div class="cmp"><b>${esc(cat.translations[t].short)}</b><span>${esc(x[1])}</span></div>`:''}catch(e){return''}}));
@@ -449,6 +499,7 @@ function bindPhone(){
     if(t==='read'){closeAll();return}
     if(t==='search'){openPanel('#searchPanel');$('#searchInput').focus()}
     if(t==='marks'){openPanel('#marksPanel');drawMarks()}
+    if(t==='lab'){if(cat.books[cur.book].grp!=='bible'){toast('Translation Lab is for the Protestant books (BSB · LSB · MSB)');return}const ch=chapLabels(cur.book,cur.tr)[cur.ch];const v=(selV&&selV.el&&selV.el.dataset.ch===ch)?selV.el.dataset.v:'1';translationLab(cur.book,ch,v);setTab('lab')}
     if(t==='settings'){openPanel('#settings');drawSettings()}});
   $$('.panel').forEach(p=>{if(!p.querySelector('.sheetclose')){const b=document.createElement('button');b.className='sheetclose';b.textContent='Done';b.onclick=closeAll;p.prepend(b)}});
   $('#sheetShade').onclick=()=>{$('#verseMenu').hidden=true;$('#sheetShade').hidden=true;$$('.v.sel').forEach(x=>x.classList.remove('sel'))};
@@ -467,7 +518,7 @@ async function init(){
   await loadUsers();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e));
   if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr=prefs.lsbBsbOnly!==false?'bsb':'web';
-  if(prefs.lsbBsbOnly!==false&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';if(!['lsb','bsb'].includes(prefs.tr))prefs.tr='bsb'}
+  if(prefs.lsbBsbOnly!==false&&!['lsb','bsb','msb'].includes(prefs.defTr)){prefs.defTr='bsb';if(!['lsb','bsb','msb'].includes(prefs.tr))prefs.tr='bsb'}
   cur.compare=!!prefs.compare;
   const h=location.hash.match(/^#\/([^/]+)\/([^/]+)(?:\/([^/]+))?/);
   const pos=h?{book:h[1],ch:decodeURIComponent(h[2]),v:h[3]}:(prefs.pos||{book:'JHN',ch:'1'});
@@ -492,7 +543,7 @@ function bind(){
   $('#fontUp').onclick=()=>setFont(1); $('#fontDown').onclick=()=>setFont(-1);
   $('#selDefault').onchange=e=>{prefs.defTr=e.target.value;prefs.tr=e.target.value;savePrefs();render({keepScroll:true})};
   $('#chkLsbBsbOnly').onchange=e=>{prefs.lsbBsbOnly=e.target.checked;
-    if(prefs.lsbBsbOnly&&!['lsb','bsb'].includes(prefs.defTr)){prefs.defTr='bsb';prefs.tr='bsb'}
+    if(prefs.lsbBsbOnly&&!['lsb','bsb','msb'].includes(prefs.defTr)){prefs.defTr='bsb';prefs.tr='bsb'}
     savePrefs();drawSettings();render({keepScroll:true})};
   $('#btnAddLsb').onclick=async()=>{const b=$('#btnAddLsb');b.disabled=true;try{await downloadLsb($('#lsbProg'));toast('LSB added and set as default');drawSettings();render({keepScroll:true})}catch(e){prog($('#lsbProg'),0,'Error: '+e.message)}b.disabled=false};
   $('#lsbFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prog($('#lsbProg'),.5,'Reading file…');await installLsb(await f.text(),$('#lsbProg'));toast('LSB imported');drawSettings();render({keepScroll:true})}catch(err){prog($('#lsbProg'),0,'Error: '+err.message)}e.target.value=''};
