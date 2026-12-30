@@ -49,6 +49,50 @@ function quoteLinksHtml(book,ch,verse){
 function isQuoteVerse(book,ch,verse){
   return !!(quotesData&&quotesData[book]&&quotesData[book][ch+'.'+verse]!==undefined);
 }
+
+// Embedded quotations: direct OT quotations woven into the sentence with no
+// quotation marks in BSB, so quoteHtml has nothing to style. Hand-marked
+// quoted spans (BSB wording first, LSB variant second where it differs);
+// matching is case-insensitive and punctuation-flexible, and a span that
+// does not match a translation's wording is skipped gracefully.
+// Deliberately not marked: Matt 22:23 / Mark 12:18 / Luke 20:27 — those
+// verses introduce the levirate question; no Deut 25:5 words are quoted
+// in them (the quotation follows, with quote marks, in the next verse).
+const EMBEDDED_SPANS={
+ '1PE.2.4':[['rejected by men but chosen and precious in God’s sight','rejected by men, but is choice and precious in the sight of God']],
+ '1PE.2.9':[['a chosen people, a royal priesthood, a holy nation, a people for God’s own possession','a chosen family, a royal priesthood, a holy nation, a people for God’s own possession']],
+ 'ACT.28.27':[['For this people’s heart has grown callous; they hardly hear with their ears, and they have closed their eyes. Otherwise they might see with their eyes, hear with their ears, understand with their hearts, and turn, and I would heal them','For the heart of this people has become dull, and with their ears they scarcely hear, and they have closed their eyes; lest they might see with their eyes, and hear with their ears, and understand with their heart and return, and I heal them']],
+ 'EPH.4.25':[['speak truthfully to his neighbor','speak truth each one of you with his neighbor']],
+ 'HEB.5.10':[['high priest in the order of Melchizedek','high priest according to the order of Melchizedek']],
+ 'HEB.6.13':[['He swore by Himself']],
+ 'HEB.6.20':[['a high priest forever in the order of Melchizedek','a high priest forever according to the order of Melchizedek']],
+ 'HEB.7.1':[['king of Salem and priest of God Most High','Melchizedek, king of Salem, priest of the Most High God'],['He met Abraham returning from the slaughter of the kings and blessed him','who met Abraham as he was returning from the slaughter of the kings and blessed him']],
+ 'HEB.7.11':[['in the order of Melchizedek','according to the order of Melchizedek']],
+ 'HEB.11.21':[['worshiped as he leaned on the top of his staff','worshiped, leaning on the top of his staff']],
+ 'JAS.1.11':[['its flower falls and its beauty is lost','its flower falls off and the beauty of its appearance is destroyed']],
+ 'PHP.2.10':[['every knee should bow, in heaven and on earth and under the earth','every knee will bow, of those who are in heaven and on earth and under the earth']],
+ 'PHP.2.11':[['every tongue confess that Jesus Christ is Lord','every tongue will confess that Jesus Christ is Lord']],
+ 'REV.1.7':[['He is coming with the clouds, and every eye will see Him—even those who pierced Him','He is coming with the clouds, and every eye will see Him, even those who pierced Him'],['all the tribes of the earth will mourn because of Him','all the tribes of the earth will mourn over Him']],
+ 'ROM.4.9':[['Abraham’s faith was credited to him as righteousness','faith was counted to Abraham as righteousness']],
+};
+function spanRegex(span){
+  const words=span.replace(/[’‘]/g,"'").split(/[^A-Za-z0-9']+/).filter(Boolean);
+  return new RegExp(words.map(w=>w.replace(/'/g,"['’]")).join('[^A-Za-z0-9]+'),'i');
+}
+function embeddedSpanHtml(t,book,ch,verse){
+  const groups=EMBEDDED_SPANS[book+'.'+ch+'.'+verse];
+  if(!groups)return null;
+  let out='',rest=String(t),matched=false;
+  // Apply groups left to right; each group is alternatives, first match wins.
+  for(const alts of groups){
+    let best=null;
+    for(const alt of alts){const m=spanRegex(alt).exec(rest);if(m&&(!best||m.index<best.index))best=m}
+    if(!best)continue;
+    out+=esc(rest.slice(0,best.index))+'<span class="otq">'+esc(best[0])+'</span>';
+    rest=rest.slice(best.index+best[0].length);matched=true;
+  }
+  return matched?out+esc(rest):null;
+}
 // Song of Solomon speaker headings (Her / Him / Friends), following the
 // BSB's printed speaker identifications (from the gender/number of the
 // Hebrew). Verse where each speech starts; a heading shows before it.
@@ -261,7 +305,8 @@ async function colHtml(tr,chLabel,showName,showQuotes){
     if(cur.book==='SNG'){const sp=(SONG_SPEAKERS[ch.n]||[]).find(([sv])=>String(sv)===String(v));
       if(sp)h+=`</p><h3 class="speaker">${sp[1]}</h3><p>`}
     if(first&&drop)h+=`<span class="dropnum" aria-hidden="true">${esc(ch.n)}</span>`;
-    const body=quoteHtml(t,quoteState,cur.book==='HEB'||isQuoteVerse(cur.book,ch.n,v));
+    let body=quoteHtml(t,quoteState,cur.book==='HEB'||isQuoteVerse(cur.book,ch.n,v));
+    if(!body.includes('class="otq"')){const sp=embeddedSpanHtml(t,cur.book,ch.n,v);if(sp)body=sp}
     const hl=marks.hl[k]?' hl-'+marks.hl[k]:''; h+=`<span class="v${hl}${first&&drop?' v1':''}" data-v="${esc(v)}" data-ch="${esc(ch.n)}">${v?`<sup>${esc(v)}</sup>`:''}${body}${marks.notes[k]?'<span class="nt" title="'+esc(marks.notes[k])+'"> ✎</span>':''}${marks.bm[k]?'<span class="bm"> ★</span>':''}${showQuotes?quoteLinksHtml(cur.book,ch.n,v):''} </span>`; first=false}
   h+='</p>';
   h+=`<div class="credit">${esc(d.credit||(T.name+' — '+T.license+'.'))}</div></div>`;

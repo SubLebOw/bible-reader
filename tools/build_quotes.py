@@ -88,6 +88,11 @@ def source_label(book, ch, v, vend):
     return f'{b}.{c}.{vv}'
 
 
+# Embedded quotations with no BSB quotation marks (Heb 6:20, Phil 2:10-11,
+# 1 Pet 2:9, ...) cannot be styled from quote marks; their quoted spans are
+# hand-marked in EMBEDDED_SPANS in app.js. This script only builds the
+# verse list and source links.
+
 # Direct quotations the UBS mixed groups miss, added by hand.
 # (NT book, chapter, first verse, last verse, [source labels])
 MANUAL = [
