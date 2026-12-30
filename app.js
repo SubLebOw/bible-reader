@@ -486,38 +486,45 @@ async function translationLab(book,ch,v){
   if(!prefs.labWelcomed){prefs.labWelcomed=true;savePrefs();
     openPanel('#comparePanel');const P=$('#comparePanel');
     P.innerHTML=`<div class="sheethead"><h2>Translation Lab</h2><button class="x" id="labWelcomeX">Got it</button></div><div class="labwelcome">
-    <p>Compare translations for one verse, side by side in a stack.</p>
-    <p><b>New Testament</b> starts as LSB · BSB · MSB.<br><b>Old Testament</b> starts as LSB · BSB · NETS.</p>
-    <p>Tap any row's translation to change it, add or remove rows (2–4) — your stack is remembered for OT and NT separately, and the Lab follows the verse you last tapped.</p>
+    <p>Scroll the whole chapter with your translations stacked under every verse.</p>
+    <p><b>New Testament</b> starts as LSB \u00b7 BSB \u00b7 MSB.<br><b>Old Testament</b> starts as LSB \u00b7 BSB \u00b7 NETS.</p>
+    <p>Change any row's translation at the top, add or remove rows (2\u20134) \u2014 your stack is remembered for OT and NT separately.</p>
     <p>The <b>first row is the base</b>: words that differ in wording from it are highlighted. A wording difference is not automatically a manuscript difference.</p>
-    <p>LSB and NETS live only in this browser (add them in Settings) — they are never part of this site.</p></div>`;
+    <p>LSB and NETS live only in this browser (add them in Settings) \u2014 they are never part of this site.</p></div>`;
     $('#labWelcomeX').onclick=()=>translationLab(book,ch,v); return;}
-  openPanel('#comparePanel'); const P=$('#comparePanel');
-  P.innerHTML=`<div class="sheethead"><h2>Translation Lab · ${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;
-  $('#cmpX').onclick=()=>{labCur=null;closeAll()};
+  openPanel('#comparePanel'); const P=$('#comparePanel'); P.classList.add('labpanel');
+  const bookName=cat.books[book].name;
+  P.innerHTML=`<div class="sheethead"><h2>Translation Lab \u00b7 ${esc(bookName)} ${esc(ch)}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading\u2026</div>`;
+  $('#cmpX').onclick=()=>{labCur=null;P.classList.remove('labpanel');closeAll()};
   const avail=trsFor(book);
   const isOT=P66().indexOf(book)>=0&&P66().indexOf(book)<39; const stackKey=isOT?'labStackOT':'labStackNT'; const defStack=isOT?['lsb','bsb','nets']:['lsb','bsb','msb'];
   let stack=(Array.isArray(prefs[stackKey])?prefs[stackKey]:defStack).filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
   if(!stack.length)stack=defStack.filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
   stack=stack.slice(0,4);
-  const get=async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?x[1]:null}catch(e){return null}};
-  const texts={}; await Promise.all([...new Set(stack)].map(async t=>texts[t]=await get(t)));
-  const base=texts[stack[0]];
+  const getCh=async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);return c?Object.fromEntries(c.v.map(x=>[x[0],x[1]])):null}catch(e){return null}};
+  const chapters={}; await Promise.all([...new Set(stack)].map(async t=>chapters[t]=await getCh(t)));
+  const verses=[...new Set(stack.flatMap(t=>chapters[t]?Object.keys(chapters[t]):[]))].sort((a,b)=>a-b);
   const opts=sel=>[...new Set([...avail,'lsb',...(isOT?['nets']:[])])].map(t=>`<option value="${t}"${t===sel?' selected':''}>${esc(cat.translations[t]?cat.translations[t].short:t.toUpperCase())}</option>`).join('');
-  const row=(t,i)=>{
-    const name=cat.translations[t]?cat.translations[t].name:t.toUpperCase();
-    const text=texts[t];
-    const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser — add it in Settings to compare.':t==='nets'?'NETS not imported yet — add your NETS file in Settings (stored only in this browser).':'Verse not present in this translation.'}</span>`
+  const short=t=>cat.translations[t]?cat.translations[t].short:t.toUpperCase();
+  const controls=`<div class="labstack">${stack.map((t,i)=>`<div class="labpick"><select data-lab="${i}" aria-label="Translation for row ${i+1}">${opts(t)}</select><small>${esc(cat.translations[t]?cat.translations[t].name:t.toUpperCase())}${i===0?' \u00b7 base':''}</small>${stack.length>2?`<button class="labx" data-labx="${i}" aria-label="Remove row">\u2715</button>`:''}</div>`).join('')}${stack.length<4?'<button class="labadd" id="labAdd">+ Add</button>':''}</div>`;
+  const row=(t,i,verse,base)=>{
+    const text=chapters[t]?chapters[t][verse]:undefined;
+    const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser \u2014 add it in Settings to compare.':t==='nets'?'NETS not imported yet \u2014 add your NETS file in Settings (stored only in this browser).':'Verse not present in this translation.'}</span>`
       :text===''?'<span class="muted">Verse number kept, text empty in this translation.</span>'
       :`<span>${i===0||!base?esc(text):wordDiff(base,text)}</span>`;
-    return `<div class="labrow"><div class="labpick"><select data-lab="${i}" aria-label="Translation for row ${i+1}">${opts(t)}</select><small>${esc(name)}${i===0?' · base':''}</small>${stack.length>2?`<button class="labx" data-labx="${i}" aria-label="Remove row">✕</button>`:''}</div>${body}</div>`};
-  const B=$('#cmpBody'); B.className='';
-  B.innerHTML=stack.map(row).join('')+
-    (stack.length<4?'<button class="labadd" id="labAdd">+ Add translation</button>':'')+
-    `<p class="fine">Highlighted words differ in <b>wording</b> from the first row (${esc(cat.translations[stack[0]]?cat.translations[stack[0]].short:stack[0].toUpperCase())}). Change any row to compare a different translation; your stack is remembered. A wording difference is not automatically a manuscript difference: it can be a translation choice, and where MSB differs it may reflect the Majority Text rather than the critical text behind BSB/LSB.</p>`;
-  B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)});
+    return `<div class="labrow"><b>${esc(short(t))}<small>${esc(cat.translations[t]?cat.translations[t].name:'')}${i===0?' \u00b7 base':''}</small></b>${body}</div>`};
+  const B=$('#cmpBody'); B.className='labscroll';
+  B.innerHTML=controls+
+    `<div class="sub labsub">${esc(bookName)} ${esc(ch)} \u00b7 ${esc(short(stack[0]))} base, wording differences highlighted</div>`+
+    verses.map(verse=>{const base=chapters[stack[0]]?chapters[stack[0]][verse]:null;
+      return `<div class="labverse" id="labv-${verse}"><h3 class="speaker">${esc(bookName)} ${esc(ch)}:${verse}</h3>${stack.map((t,i)=>row(t,i,verse,base)).join('')}</div>`}).join('')+
+    `<p class="fine">Highlighted words differ in <b>wording</b> from the first row (${esc(short(stack[0]))}). Change any row at the top to compare a different translation; your stack is remembered. A wording difference is not automatically a manuscript difference: it can be a translation choice, and where MSB differs it may reflect the Majority Text rather than the critical text behind BSB/LSB.</p>`;
+  B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs[stackKey]=stack;savePrefs();translationLab(book,ch,labCur?labCur.v:v)});
   B.querySelectorAll('[data-labx]').forEach(b=>b.onclick=()=>{stack.splice(+b.dataset.labx,1);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)});
   const add=$('#labAdd'); if(add)add.onclick=()=>{const next=avail.find(t=>!stack.includes(t))||'msb';stack.push(next);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)};
+  const target=document.getElementById('labv-'+v);
+  if(target&&String(v)!=='1')requestAnimationFrame(()=>{P.scrollTop=target.offsetTop-70;target.classList.add('labflash')});
+  else P.scrollTop=0;
 }
 // per-verse compare across every translation that has this book
 async function verseCompare(book,ch,v){openPanel('#comparePanel');const P=$('#comparePanel');P.innerHTML=`<div class="sheethead"><h2>${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;$('#cmpX').onclick=closeAll;
