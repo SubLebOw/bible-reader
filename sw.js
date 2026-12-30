@@ -2,8 +2,8 @@
 // Bump VERSION when shipping changes to the shell.
 // App shell is network-first (cache fallback for offline) so updates land
 // immediately instead of leaving the phone one version behind.
-const VERSION='br-v18-2026-12-30';
-const SHELL=['./','index.html','app.js','style.css','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','data/catalog.json'];
+const VERSION='br-v19-2026-12-30';
+const SHELL=['./','index.html','app.js?v=19','style.css?v=19','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','data/catalog.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION&&k!=='br-data'&&k!=='br-fonts').map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
