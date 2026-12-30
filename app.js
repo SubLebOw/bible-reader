@@ -552,9 +552,7 @@ async function translationLab(book,ch,v){
       let wp=$('#labWhySheet');if(wp)wp.remove();
       wp=document.createElement('div');wp.id='labWhySheet';wp.className='labwhy-sheet';
       wp.innerHTML=`<div class="labwhy-card"><div class="sheethead"><h2>Why different?</h2></div><div class="labwelcome">
-      <p>This builds a ready-made question from this verse, the translations in your stack, and the highlighted differing words.</p>
-      <p><b>Copy</b> it, or <b>Share</b> it to an AI of your choice.</p>
-      <p>The prompt asks the AI to separate the possible causes: manuscript/source-text differences, translation philosophy, original-language meaning, cultural context, and interpretive choices \u2014 and to flag where scholars disagree.</p></div>
+      <p>Creates a prompt to share with your AI of choice to understand why the words used are different.</p></div>
       <div class="labwhy-btns"><button id="labWhyWelcomeX">Got it \u2014 show my prompt</button></div></div>`;
       document.body.appendChild(wp);
       $('#labWhyWelcomeX').onclick=()=>{wp.remove();showWhyPrompt()};
