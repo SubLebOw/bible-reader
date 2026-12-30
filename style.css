@@ -185,3 +185,4 @@ body.phone .row input#searchInput{font-size:16px}
 mark.wdiff{background:rgba(255,214,0,.45);color:inherit;border-radius:2px;padding:0 1px}
 body[data-theme=dark] mark.wdiff{background:rgba(214,167,108,.35)}
 .labpick{display:flex;flex-direction:column;gap:2px;min-width:76px}.labpick select{font-family:var(--sans);font-size:13px;font-weight:700;color:var(--acc);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px}.labpick small{font-family:var(--sans);color:var(--mut);font-size:10.5px;line-height:1.3}.labx{align-self:flex-start;background:none;border:none;color:var(--mut);cursor:pointer;padding:0}.labadd{margin:10px 0;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;color:var(--acc);cursor:pointer;font-family:var(--sans)}
+.labwelcome{font-family:var(--serif);line-height:1.6}.labwelcome p{margin:10px 0}

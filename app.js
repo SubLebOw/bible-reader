@@ -83,12 +83,13 @@ async function getData(tr,book){
   const key=tr+'/'+book; if(cache.has(key))return cache.get(key);
   let p;
   if(tr==='lsb') p=idbGet('b:'+book).then(c=>({c}));
+  else if(tr==='nets') p=idbGet('nets:b:'+book).then(c=>{if(!c)throw new Error('NETS not imported');return{c}});
   else if(tr==='user') p=uGet('u:'+book.slice(2)).then(u=>{if(!u)throw new Error('your file was removed');return{c:u.c,credit:'Your file “'+u.file+'” — stored only in this browser (never uploaded). Added '+new Date(u.added).toLocaleDateString()+'.'}});
   else p=fetch('data/'+key+'.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
   cache.set(key,p); p.catch(()=>cache.delete(key)); return p;
 }
 function trsFor(book){const b=cat.books[book];if(!b)return[];let have=Object.keys(b.tr);
-  if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>['lsb','bsb','msb'].includes(t));
+  if(prefs.lsbBsbOnly!==false&&b.grp==='bible')have=have.filter(t=>['lsb','bsb','msb','nets'].includes(t));
   return cat.pref.filter(t=>have.includes(t)).concat(have.filter(t=>!cat.pref.includes(t)))}
 function resolveTr(book,want){const t=trsFor(book);return t.includes(want)?want:(t.includes(prefs.defTr)?prefs.defTr:t[0])}
 async function enableLsb(){
@@ -96,6 +97,29 @@ async function enableLsb(){
   cat.translations.lsb={name:'Legacy Standard Bible',short:'LSB',license:'© 2021 The Lockman Foundation. Loaded into this browser only from the Beblia XML; not distributed by this site.',src:'github.com/Beblia/Holy-Bible-XML-Format'};
   for(const[b,ch]of Object.entries(meta.chapters)) if(cat.books[b]) cat.books[b].tr.lsb=ch;
   return true;
+}
+async function enableNets(){
+  const meta=await idbGet('nets:meta').catch(()=>null); if(!meta)return false;
+  cat.translations.nets={name:'NETS Septuagint',short:'NETS',license:'© Oxford University Press. Imported from your own file into this browser only; not distributed by this site.',src:'your NETS file'};
+  if(!cat.pref.includes('nets'))cat.pref.splice(3,0,'nets');
+  for(const[b,ch]of Object.entries(meta.chapters)) if(cat.books[b]) cat.books[b].tr.nets=ch;
+  return true;
+}
+async function installNets(text){
+  const d=JSON.parse(text);
+  if(!d||!d.books||Object.keys(d.books).length<20)throw new Error('This does not look like a NETS import file (expected nets-for-bible-app.json).');
+  const obj={},chapters={};
+  for(const[code,b]of Object.entries(d.books)){if(!b||!Array.isArray(b.c))continue;obj['nets:b:'+code]=b.c;chapters[code]=b.c.map(c=>c.n)}
+  if(chapters.ESG&&!chapters.EST){obj['nets:b:EST']=obj['nets:b:ESG'];chapters.EST=chapters.ESG}
+  obj['nets:meta']={chapters,added:Date.now()};
+  await idbPutMany(obj); for(const k of[...cache.keys()])if(k.startsWith('nets/'))cache.delete(k);
+  await enableNets(); return Object.keys(chapters).length;
+}
+async function removeNets(){
+  const meta=await idbGet('nets:meta').catch(()=>null); if(!meta)return;
+  const db=await idb(); await new Promise(res=>{const tx=db.transaction('lsb','readwrite');const st=tx.objectStore('lsb');st.delete('nets:meta');for(const b of Object.keys(meta.chapters))st.delete('nets:b:'+b);tx.oncomplete=res});
+  delete cat.translations.nets; for(const b of Object.values(cat.books))delete b.tr.nets;
+  for(const k of[...cache.keys()])if(k.startsWith('nets/'))cache.delete(k);
 }
 function parseLsb(text){
   const doc=new DOMParser().parseFromString(text,'application/xml');
@@ -324,6 +348,9 @@ async function drawSettings(){
   $('#lsbState').textContent=meta?`Installed in this browser (${Object.keys(meta.chapters).length} books, added ${new Date(meta.added).toLocaleDateString()}).`:'Not installed.';
   drawUserFiles();
   $('#btnRemoveLsb').hidden=!meta; $('#btnAddLsb').textContent=meta?'Re-download LSB':'Add LSB';
+  const nmeta=await idbGet('nets:meta').catch(()=>null);
+  $('#netsState').textContent=nmeta?`Imported in this browser (${Object.keys(nmeta.chapters).length} books, added ${new Date(nmeta.added).toLocaleDateString()}).`:'Not imported.';
+  $('#btnRemoveNets').hidden=!nmeta;
 }
 // ---------- your own files for unavailable books (stored only in IndexedDB) ----------
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
@@ -456,21 +483,31 @@ function wordDiff(base,text){
 let labCur=null;
 async function translationLab(book,ch,v){
   labCur={book,ch,v};
+  if(!prefs.labWelcomed){prefs.labWelcomed=true;savePrefs();
+    openPanel('#comparePanel');const P=$('#comparePanel');
+    P.innerHTML=`<div class="sheethead"><h2>Translation Lab</h2><button class="x" id="labWelcomeX">Got it</button></div><div class="labwelcome">
+    <p>Compare translations for one verse, side by side in a stack.</p>
+    <p><b>New Testament</b> starts as LSB · BSB · MSB.<br><b>Old Testament</b> starts as LSB · BSB · NETS.</p>
+    <p>Tap any row's translation to change it, add or remove rows (2–4) — your stack is remembered for OT and NT separately, and the Lab follows the verse you last tapped.</p>
+    <p>The <b>first row is the base</b>: words that differ in wording from it are highlighted. A wording difference is not automatically a manuscript difference.</p>
+    <p>LSB and NETS live only in this browser (add them in Settings) — they are never part of this site.</p></div>`;
+    $('#labWelcomeX').onclick=()=>translationLab(book,ch,v); return;}
   openPanel('#comparePanel'); const P=$('#comparePanel');
   P.innerHTML=`<div class="sheethead"><h2>Translation Lab · ${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;
   $('#cmpX').onclick=()=>{labCur=null;closeAll()};
   const avail=trsFor(book);
-  let stack=(Array.isArray(prefs.labStack)?prefs.labStack:['bsb','lsb','msb']).filter(t=>avail.includes(t)||t==='lsb');
-  if(!stack.length)stack=['bsb','lsb','msb'].filter(t=>avail.includes(t)||t==='lsb');
+  const isOT=P66().indexOf(book)>=0&&P66().indexOf(book)<39; const stackKey=isOT?'labStackOT':'labStackNT'; const defStack=isOT?['lsb','bsb','nets']:['lsb','bsb','msb'];
+  let stack=(Array.isArray(prefs[stackKey])?prefs[stackKey]:defStack).filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
+  if(!stack.length)stack=defStack.filter(t=>avail.includes(t)||t==='lsb'||t==='nets');
   stack=stack.slice(0,4);
   const get=async t=>{try{const d=await getData(t,book);const c=d.c.find(x=>x.n===ch);const x=c&&c.v.find(y=>y[0]===v);return x?x[1]:null}catch(e){return null}};
   const texts={}; await Promise.all([...new Set(stack)].map(async t=>texts[t]=await get(t)));
   const base=texts[stack[0]];
-  const opts=sel=>[...new Set([...avail,'lsb'])].map(t=>`<option value="${t}"${t===sel?' selected':''}>${esc(cat.translations[t]?cat.translations[t].short:t.toUpperCase())}</option>`).join('');
+  const opts=sel=>[...new Set([...avail,'lsb',...(isOT?['nets']:[])])].map(t=>`<option value="${t}"${t===sel?' selected':''}>${esc(cat.translations[t]?cat.translations[t].short:t.toUpperCase())}</option>`).join('');
   const row=(t,i)=>{
     const name=cat.translations[t]?cat.translations[t].name:t.toUpperCase();
     const text=texts[t];
-    const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser — add it in Settings to compare.':'Verse not present in this translation.'}</span>`
+    const body=text===null||text===undefined?`<span class="muted">${t==='lsb'?'Not installed in this browser — add it in Settings to compare.':t==='nets'?'NETS not imported yet — add your NETS file in Settings (stored only in this browser).':'Verse not present in this translation.'}</span>`
       :text===''?'<span class="muted">Verse number kept, text empty in this translation.</span>'
       :`<span>${i===0||!base?esc(text):wordDiff(base,text)}</span>`;
     return `<div class="labrow"><div class="labpick"><select data-lab="${i}" aria-label="Translation for row ${i+1}">${opts(t)}</select><small>${esc(name)}${i===0?' · base':''}</small>${stack.length>2?`<button class="labx" data-labx="${i}" aria-label="Remove row">✕</button>`:''}</div>${body}</div>`};
@@ -478,9 +515,9 @@ async function translationLab(book,ch,v){
   B.innerHTML=stack.map(row).join('')+
     (stack.length<4?'<button class="labadd" id="labAdd">+ Add translation</button>':'')+
     `<p class="fine">Highlighted words differ in <b>wording</b> from the first row (${esc(cat.translations[stack[0]]?cat.translations[stack[0]].short:stack[0].toUpperCase())}). Change any row to compare a different translation; your stack is remembered. A wording difference is not automatically a manuscript difference: it can be a translation choice, and where MSB differs it may reflect the Majority Text rather than the critical text behind BSB/LSB.</p>`;
-  B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs.labStack=stack;savePrefs();translationLab(book,ch,v)});
-  B.querySelectorAll('[data-labx]').forEach(b=>b.onclick=()=>{stack.splice(+b.dataset.labx,1);prefs.labStack=stack;savePrefs();translationLab(book,ch,v)});
-  const add=$('#labAdd'); if(add)add.onclick=()=>{const next=avail.find(t=>!stack.includes(t))||'msb';stack.push(next);prefs.labStack=stack;savePrefs();translationLab(book,ch,v)};
+  B.querySelectorAll('[data-lab]').forEach(sel=>sel.onchange=()=>{stack[+sel.dataset.lab]=sel.value;prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)});
+  B.querySelectorAll('[data-labx]').forEach(b=>b.onclick=()=>{stack.splice(+b.dataset.labx,1);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)});
+  const add=$('#labAdd'); if(add)add.onclick=()=>{const next=avail.find(t=>!stack.includes(t))||'msb';stack.push(next);prefs[stackKey]=stack;savePrefs();translationLab(book,ch,v)};
 }
 // per-verse compare across every translation that has this book
 async function verseCompare(book,ch,v){openPanel('#comparePanel');const P=$('#comparePanel');P.innerHTML=`<div class="sheethead"><h2>${esc(refText(book,ch,v))}</h2><button class="x" id="cmpX">Done</button></div><div id="cmpBody" class="muted">Loading…</div>`;$('#cmpX').onclick=closeAll;
@@ -514,7 +551,7 @@ async function init(){
   prefs=loadJ('br.prefs',{}); marks=Object.assign({hl:{},notes:{},bm:{}},loadJ('br.marks',{}));
   setTheme(prefs.theme||'light'); setFont(0);
   cat=await fetch('data/catalog.json').then(r=>r.json());
-  await enableLsb().catch(()=>false);
+  await enableLsb().catch(()=>false); await enableNets().catch(()=>false);
   await loadUsers();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>console.warn('SW',e));
   if(prefs.defTr==='lsb'&&!cat.translations.lsb)prefs.defTr=prefs.lsbBsbOnly!==false?'bsb':'web';
@@ -546,6 +583,8 @@ function bind(){
     if(prefs.lsbBsbOnly&&!['lsb','bsb','msb'].includes(prefs.defTr)){prefs.defTr='bsb';prefs.tr='bsb'}
     savePrefs();drawSettings();render({keepScroll:true})};
   $('#btnAddLsb').onclick=async()=>{const b=$('#btnAddLsb');b.disabled=true;try{await downloadLsb($('#lsbProg'));toast('LSB added and set as default');drawSettings();render({keepScroll:true})}catch(e){prog($('#lsbProg'),0,'Error: '+e.message)}b.disabled=false};
+  $('#netsFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const n=await installNets(await f.text());toast('NETS imported ('+n+' books)');drawSettings();render({keepScroll:true})}catch(err){toast('NETS import failed: '+err.message)}e.target.value=''};
+  $('#btnRemoveNets').onclick=async()=>{await removeNets();toast('NETS removed from this browser');drawSettings();render({keepScroll:true})};
   $('#lsbFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{prog($('#lsbProg'),.5,'Reading file…');await installLsb(await f.text(),$('#lsbProg'));toast('LSB imported');drawSettings();render({keepScroll:true})}catch(err){prog($('#lsbProg'),0,'Error: '+err.message)}e.target.value=''};
   $('#btnRemoveLsb').onclick=async()=>{if(!confirm('Remove the LSB from this browser?'))return;await idbClear();location.reload();prefs.defTr='web';prefs.tr='web';savePrefs()};
   $('#btnExport').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(marks,null,1)],{type:'application/json'}));a.download='bible-notes.json';a.click()};
