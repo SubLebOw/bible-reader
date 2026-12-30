@@ -547,7 +547,20 @@ async function translationLab(book,ch,v){
     block.appendChild(menu);
     const dismiss=ev=>{if(!menu.contains(ev.target)){menu.remove();document.removeEventListener('click',dismiss,true)}};
     setTimeout(()=>document.addEventListener('click',dismiss,true),0);
-    $('#labWhyGo').onclick=ev=>{ev.stopPropagation();menu.remove(); const ref=`${bookName} ${ch}:${verse}`;
+    $('#labWhyGo').onclick=ev=>{ev.stopPropagation();menu.remove();
+    if(!prefs.whyWelcomed){prefs.whyWelcomed=true;savePrefs();
+      let wp=$('#labWhySheet');if(wp)wp.remove();
+      wp=document.createElement('div');wp.id='labWhySheet';wp.className='labwhy-sheet';
+      wp.innerHTML=`<div class="labwhy-card"><div class="sheethead"><h2>Why different?</h2></div><div class="labwelcome">
+      <p>This builds a ready-made question from this verse, the translations in your stack, and the highlighted differing words.</p>
+      <p><b>Copy</b> it, or <b>Share</b> it to an AI of your choice.</p>
+      <p>The prompt asks the AI to separate the possible causes: manuscript/source-text differences, translation philosophy, original-language meaning, cultural context, and interpretive choices \u2014 and to flag where scholars disagree.</p></div>
+      <div class="labwhy-btns"><button id="labWhyWelcomeX">Got it \u2014 show my prompt</button></div></div>`;
+      document.body.appendChild(wp);
+      $('#labWhyWelcomeX').onclick=()=>{wp.remove();showWhyPrompt()};
+      return;}
+    showWhyPrompt();
+    function showWhyPrompt(){ const ref=`${bookName} ${ch}:${verse}`;
     const base=chapters[stack[0]]?chapters[stack[0]][verse]:null;
     const lines=[], diffs=[];
     stack.forEach((t,i)=>{const text=chapters[t]?chapters[t][verse]:undefined;
@@ -565,6 +578,7 @@ async function translationLab(book,ch,v){
     $('#labWhyX').onclick=close; sh.onclick=e=>{if(e.target===sh)close()};
     $('#labWhyCopy').onclick=async()=>{try{await navigator.clipboard.writeText(prompt);toast('Prompt copied')}catch(e){$('#labWhyText').select();document.execCommand('copy');toast('Prompt copied')}close()};
     $('#labWhyShare').onclick=async()=>{if(navigator.share){try{await navigator.share({text:prompt,title:'Why different? '+ref});close()}catch(e){}}else{try{await navigator.clipboard.writeText(prompt)}catch(e){}toast('Sharing isn\u2019t available here \u2014 copied instead');close()}};
+    }
     };
   });
   const target=document.getElementById('labv-'+v);
